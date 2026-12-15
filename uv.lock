@@ -29,7 +29,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "dpeadpi", specifier = ">=4.1.0,<5" },
+    { name = "dpeadpi", specifier = ">=4.1.0" },
     { name = "numpy" },
     { name = "pydantic" },
     { name = "pygame" },
