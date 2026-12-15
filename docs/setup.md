@@ -46,3 +46,9 @@ detection of the sensor at the top.
 Next, calibrate each sensor with the potentiometer screw at the bottom of the sensor. Place a block in a place where the sensor should trigger,
 then make sure the sensor is triggered, the light at the bottom should show that. And make sure the sensor is not too sensitive to where it gives false positives.  
 You will need to pull each feeder out to adjust some of the sensors. This is outlined in the Hardware portion of the docs.
+
+### dpeaDPi 4.1
+The project needs Python 3.11 or later.  
+Install the dependencies with uv sync.  
+The DPi_Stepper board needs firmware with the home command. dpeaDPi 4 homes in the board firmware.  
+The ClockNBlock boards need firmware with the blink command.

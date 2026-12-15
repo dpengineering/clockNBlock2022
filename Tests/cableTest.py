@@ -7,6 +7,7 @@
 #      ******************************************************************
 
 from dpeaDPi.DPiStepper import DPiStepper
+from dpeaDPi.errors import DPiCommunicationError
 from time import sleep
 
 
@@ -17,7 +18,9 @@ def main():
     #
     dpiStepper = DPiStepper()
     dpiStepper.setBoardNumber(0)
-    if dpiStepper.initialize() != True:
+    try:
+        dpiStepper.initialize()
+    except DPiCommunicationError:
         print("Communication with the DPiStepper board failed.")
         return
 
@@ -48,17 +51,25 @@ def main():
         stepper_num = 0
         steps_per_rotation = 1600
         wait_to_finish_moving_flg = False
-        results = dpiStepper.moveToRelativePositionInSteps(stepper_num,  3 * steps_per_rotation, wait_to_finish_moving_flg)
-        if (results != True):
+        try:
+            dpiStepper.moveToRelativePositionInSteps(stepper_num,  3 * steps_per_rotation, wait_to_finish_moving_flg)
+        except DPiCommunicationError:
             print("moveToRelativePositionInSteps() failed")
             continue
 
         #
         # now wait for motor to stop
         #
-        while dpiStepper.getAllMotorsStopped() == False:
-            results = dpiStepper.getCurrentPositionInSteps(stepper_num)
-            if results[0] != True:
+        while True:
+            # A failed poll counts as not stopped, so the test goes on.
+            try:
+                if dpiStepper.getAllMotorsStopped():
+                    break
+            except DPiCommunicationError:
+                print("getAllMotorsStopped() failed")
+            try:
+                dpiStepper.getCurrentPositionInSteps(stepper_num)
+            except DPiCommunicationError:
                 print("getCurrentPositionInSteps() failed")
             sleep(0.01)
 

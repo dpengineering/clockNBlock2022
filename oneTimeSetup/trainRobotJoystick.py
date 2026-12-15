@@ -13,6 +13,8 @@ import pygame
 import os
 from dpeaDPi.DPiRobot import DPiRobot
 from dpeaDPi.DPiSolenoid import DPiSolenoid
+from dpeaDPi.errors import DPiCommunicationError
+from pydantic import ValidationError
 
 
 class Training:
@@ -56,7 +58,9 @@ class Training:
         print("init solenoid board")
         self.dpiSolenoid = DPiSolenoid()
         self.dpiSolenoid.setBoardNumber(0)
-        if not self.dpiSolenoid.initialize():
+        try:
+            self.dpiSolenoid.initialize()
+        except DPiCommunicationError:
             print("DPiSolenoid failed to initialize")
             exit(0)
 
@@ -66,7 +70,9 @@ class Training:
         print("init robot")
         self.dpiRobot = DPiRobot()
         self.dpiRobot.setBoardNumber(0)
-        if not self.dpiRobot.initialize():
+        try:
+            self.dpiRobot.initialize()
+        except DPiCommunicationError:
             print("DPiRobot failed to initialize")
             exit(0)
         print("homing robot")
@@ -148,8 +154,12 @@ class Training:
             magnitude = 1
 
         speed = self.num_to_range(magnitude, 0, math.sqrt(5), 0, 100)
+        # The board refuses a speed under 0.1 mm/sec.
+        speed = max(speed, 0.1)
 
-        status, currentX, currentY, currentZ = self.dpiRobot.getCurrentPosition()
+        position = self.dpiRobot.getCurrentPosition()
+        status = position is not None
+        currentX, currentY, currentZ = position or (0, 0, 0)
 
 
         translateZ = joystickZ - currentZ
@@ -180,7 +190,9 @@ class Training:
     #
     def ready_for_next_point(self, target: tuple) -> bool:
         # print(self.dpiRobot.getRobotStatus())
-        status, currentX, currentY, currentZ = self.dpiRobot.getCurrentPosition()
+        position = self.dpiRobot.getCurrentPosition()
+        status = position is not None
+        currentX, currentY, currentZ = position or (0, 0, 0)
         if status:
             currentPos = currentX, currentY, currentZ
         else:
@@ -196,7 +208,7 @@ class Training:
     def add_waypoint(self):
         if self.movementFlag:
             X, Y, Z, speed = self.generate_waypoint()
-            print(self.dpiRobot.addWaypoint(X, Y, Z, speed))
+            self.dpiRobot.addWaypoint(X, Y, Z, speed)
             print(f"Moving to {X, Y, Z}")
         else:
             X, Y, Z, speed = 0, 0, 0, 0
@@ -247,7 +259,9 @@ class Training:
         for event in pygame.event.get():
             if event.type == pygame.JOYBUTTONDOWN:
                 if self.joystick.get_button(0):
-                    status, x, y, z = self.dpiRobot.getCurrentPosition()
+                    position = self.dpiRobot.getCurrentPosition()
+                    status = position is not None
+                    x, y, z = position or (0, 0, 0)
                     r, theta, z = self.cartesianToPolar((x, y, z))
                     if status:
                         print("Write to file")
@@ -305,11 +319,19 @@ def main():
     # Gets current location0 and saves it as our previous target.
     # This is for checking if we should add more waypoints to the buffer
     print("getting current position and setting previous target")
-    status, currentX, currentY, currentZ = joystick.dpiRobot.getCurrentPosition()
+    position = joystick.dpiRobot.getCurrentPosition()
+    status = position is not None
+    currentX, currentY, currentZ = position or (0, 0, 0)
     print(f"Status: {status}: Location{currentX, currentY, currentZ}")
     previousTarget = currentX, currentY, currentZ
     print(f'Status: {status}, CurrentPos: {currentX}, {currentY}, {currentZ}')
-    print((joystick.dpiRobot.addWaypoint(previousTarget[0], previousTarget[1], previousTarget[2], 100)))
+    try:
+        joystick.dpiRobot.addWaypoint(previousTarget[0], previousTarget[1], previousTarget[2], 100)
+    except ValidationError:
+        raise
+    except ValueError:
+        # The robot is not ready for waypoints, for example if homing failed. The loop below waits for it.
+        pass
     # Loop through our Objects function
     while True:
 
@@ -318,7 +340,7 @@ def main():
 
         # If we are close enough to make our next move, do so now
         # print(f'Status: {joystick.dpiRobot.getRobotStatus()}')
-        if joystick.dpiRobot.getRobotStatus()[1] == 6:
+        if joystick.dpiRobot.getRobotStatus() == 6:
             # Sets target to the point we are going to
             joystick.add_waypoint()
         # print(joystick.get_axis('all'))

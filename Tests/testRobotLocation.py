@@ -6,8 +6,7 @@ import Objects.constants as constants
 # Constants for setup
 dpiSolenoid = DPiSolenoid()
 dpiSolenoid.setBoardNumber(0)
-if not dpiSolenoid.initialize():
-    raise Exception("Solenoid initialization failed")
+dpiSolenoid.initialize()
 
 robotArm = RobotArm(dpiSolenoid, constants.magnetSolenoid, constants.rotationSolenoid)
 speed = 100

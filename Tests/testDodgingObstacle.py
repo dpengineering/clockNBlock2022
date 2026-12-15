@@ -20,8 +20,7 @@ from Objects.robotManager import RobotManager
 # Create the objects
 dpiSolenoid = DPiSolenoid()
 dpiSolenoid.setBoardNumber(0)
-if not dpiSolenoid.initialize():
-    raise Exception("Solenoid initialization failed")
+dpiSolenoid.initialize()
 
 # 1st build site, there is the most amount of space to build
 buildSite = BuildSite(0, constants.buildLocations[1][0], constants.buildLocations[1][1])
@@ -98,7 +97,7 @@ def main():
     print(path)
 
     # Move along the path
-    robot.queueWaypoints(path, robotState=robot.dpiRobot.getRobotStatus()[1])
+    robot.queueWaypoints(path, robotState=robot.dpiRobot.getRobotStatus())
 
 
 if __name__ == '__main__':
