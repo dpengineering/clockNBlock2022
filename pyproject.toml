@@ -1,10 +1,11 @@
 [project]
 name = "clocknblock2022"
 version = "0.1.0"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = [
-    "dpeaDPi",
+    "dpeaDPi>=4.1.0,<5",
     "numpy",
+    "pydantic",
     "pygame",
 ]
 

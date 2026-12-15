@@ -39,8 +39,7 @@ class Clock:
     def initialize(self):
 
         self.dpiStepper.setBoardNumber(0)
-        if not self.dpiStepper.initialize():
-            raise Exception("DPi Stepper initialization failed")
+        self.dpiStepper.initialize()
 
         self.dpiStepper.setMicrostepping(self.MICROSTEPPING)
 
@@ -55,11 +54,13 @@ class Clock:
         self.dpiStepper.setAccelerationInStepsPerSecondPerSecond(self.MINUTE_HAND_PIN, self.MINUTE_HAND_ACCELERATION)
 
         # Home hands
-        self.dpiStepper.moveToHomeInSteps(self.HOUR_HAND_PIN, 1, self.HOUR_HAND_MAX_SPEED,
-                                          self.HOUR_HAND_STEPS_PER_REVOLUTION)
+        if not self.dpiStepper.moveToHomeInSteps(self.HOUR_HAND_PIN, 1, self.HOUR_HAND_MAX_SPEED,
+                                                 self.HOUR_HAND_STEPS_PER_REVOLUTION):
+            raise Exception("Hour hand homing failed")
 
-        self.dpiStepper.moveToHomeInSteps(self.MINUTE_HAND_PIN, 1, self.MINUTE_HAND_MAX_SPEED,
-                                          self.MINUTE_HAND_STEPS_PER_REVOLUTION)
+        if not self.dpiStepper.moveToHomeInSteps(self.MINUTE_HAND_PIN, 1, self.MINUTE_HAND_MAX_SPEED,
+                                                 self.MINUTE_HAND_STEPS_PER_REVOLUTION):
+            raise Exception("Minute hand homing failed")
 
         while not self.dpiStepper.getAllMotorsStopped():
             sleep(0.1)
@@ -123,9 +124,9 @@ class Clock:
 
 
         # Get current positions
-        _successFlg, hourPosition = self.dpiStepper.getCurrentPositionInSteps(self.HOUR_HAND_PIN)
+        hourPosition = self.dpiStepper.getCurrentPositionInSteps(self.HOUR_HAND_PIN)
         hourPosition = hourPosition % self.HOUR_HAND_STEPS_PER_REVOLUTION
-        _successFlg, minutePosition = self.dpiStepper.getCurrentPositionInSteps(self.MINUTE_HAND_PIN)
+        minutePosition = self.dpiStepper.getCurrentPositionInSteps(self.MINUTE_HAND_PIN)
         minutePosition = minutePosition % self.MINUTE_HAND_STEPS_PER_REVOLUTION
 
         # Calculate the difference between the desired position and the current position
@@ -148,9 +149,8 @@ class Clock:
 
     def setSpeeds(self, hourHandSpeed: float, minuteHandSpeed: float) -> None:
         """Sets the speed of the hands"""
-        hourHand = self.dpiStepper.setSpeedInStepsPerSecond(self.HOUR_HAND_PIN, hourHandSpeed)
-        minuteHand = self.dpiStepper.setSpeedInStepsPerSecond(self.MINUTE_HAND_PIN, minuteHandSpeed)
-        assert hourHand and minuteHand, 'Failed to set speeds'
+        self.dpiStepper.setSpeedInStepsPerSecond(self.HOUR_HAND_PIN, hourHandSpeed)
+        self.dpiStepper.setSpeedInStepsPerSecond(self.MINUTE_HAND_PIN, minuteHandSpeed)
 
     def moveToPositionsRelative(self, hourHandPosition=None, minuteHandPosition=None, waitFlg=False) -> None:
         """Moves the hands to the given positions"""
@@ -180,8 +180,8 @@ class Clock:
         hourToSteps, minuteToSteps = self.convertTimeToSteps(hour, minute, second)
 
         # Calculate the steps to move
-        _successFlg, hourPosition = self.dpiStepper.getCurrentPositionInSteps(self.HOUR_HAND_PIN)
-        _successFlg, minutePosition = self.dpiStepper.getCurrentPositionInSteps(self.MINUTE_HAND_PIN)
+        hourPosition = self.dpiStepper.getCurrentPositionInSteps(self.HOUR_HAND_PIN)
+        minutePosition = self.dpiStepper.getCurrentPositionInSteps(self.MINUTE_HAND_PIN)
 
         hourDifference = hourToSteps - hourPosition % self.HOUR_HAND_STEPS_PER_REVOLUTION
         minuteDifference = minuteToSteps - minutePosition % self.MINUTE_HAND_STEPS_PER_REVOLUTION
@@ -206,8 +206,8 @@ class Clock:
 
     def getPositionDegrees(self) -> tuple:
         """Gets the position of the hands in degrees"""
-        _successFlg, hourPosition = self.dpiStepper.getCurrentPositionInSteps(self.HOUR_HAND_PIN)
-        _successFlg, minutePosition = self.dpiStepper.getCurrentPositionInSteps(self.MINUTE_HAND_PIN)
+        hourPosition = self.dpiStepper.getCurrentPositionInSteps(self.HOUR_HAND_PIN)
+        minutePosition = self.dpiStepper.getCurrentPositionInSteps(self.MINUTE_HAND_PIN)
 
         hourPosition = hourPosition % self.HOUR_HAND_STEPS_PER_REVOLUTION
         minutePosition = minutePosition % self.MINUTE_HAND_STEPS_PER_REVOLUTION

@@ -5,7 +5,7 @@
 import sys
 import os
 
-from imbuingPersonality.DPi_ClockNBlock_Python.DPiClockNBlock import DPiClockNBlock
+from dpeaDPi.DPiClockNBlock import DPiClockNBlock
 
 
 def main():
@@ -15,8 +15,7 @@ def main():
 
     for i, board in enumerate(dpiClockNBlockBoards):
         board.setBoardNumber(i)
-        if not board.initialize():
-            raise Exception(f"ClockNBlock initialization failed {i}")
+        board.initialize()
 
     # Check all the entrance sensors. If they are all true run imbuingPersonality
     for board in dpiClockNBlockBoards:

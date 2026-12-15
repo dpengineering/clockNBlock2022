@@ -1,6 +1,6 @@
 import time
 from time import sleep
-from DPi_ClockNBlock_Python.DPiClockNBlock import DPiClockNBlock
+from dpeaDPi.DPiClockNBlock import DPiClockNBlock
 import Objects.constants as constants
 
 
@@ -23,8 +23,7 @@ class BlockFeeder:
         self.dpiClockNBlock.setBoardNumber(dpiClockNBlockNumber)
         self.dpiSolenoid = dpiSolenoid
 
-        if not self.dpiClockNBlock.initialize():
-            raise Exception(f"ClockNBlock initialization failed {dpiClockNBlockNumber}")
+        self.dpiClockNBlock.initialize()
 
         # Flags
         self.isReadyFlg = False
@@ -90,7 +89,7 @@ class BlockFeeder:
     def process(self, minuteHandPosition: float = None):
 
 
-        self.dpiClockNBlock.toggleArrow(not self.dpiClockNBlock.readEntrance())
+        self.dpiClockNBlock.arrowToggle(not self.dpiClockNBlock.readEntrance())
 
         # Update the ready flag
         #   The if else statement is for testing purposes
@@ -127,7 +126,7 @@ class BlockFeeder:
                 # Check if we have a block at feed 1, if not set to idle
                 if not self.dpiClockNBlock.readFeed_1():
                     self.setState(self._STATE_IDLE)
-                    self.dpiClockNBlock.blinkArrow()
+                    self.dpiClockNBlock.blinkArrow(False)
                     return
 
                 # Push the block over

@@ -1,6 +1,7 @@
 import time
 
 from dpeaDPi.DPiRobot import DPiRobot
+from pydantic import ValidationError
 import Objects.constants as constants
 from Objects.robotManager import RobotManager
 
@@ -50,8 +51,7 @@ class RobotArm:
         """Set up the robot arm"""
         self.dpiRobot.setBoardNumber(0)
 
-        if not self.dpiRobot.initialize():
-            raise Exception("Robot arm initialization failed")
+        self.dpiRobot.initialize()
 
         # Prime the solenoid
         self.dpiSolenoid.switchDriverOnOrOff(self.ROTATING_SOLENOID, True)
@@ -64,7 +64,7 @@ class RobotArm:
         if not self.dpiRobot.homeRobot(True):
             print("Homing failed.")
 
-            _success_flg, status = self.dpiRobot.getRobotStatus()
+            status = self.dpiRobot.getRobotStatus()
             if status == self.dpiRobot.STATE_E_STOPPED_PRESSED:
                 print("E-Stop button is pressed.")
             return False
@@ -83,7 +83,7 @@ class RobotArm:
 
     def process(self, minuteHandPosition: float) -> None:
 
-        _status, robotState = self.dpiRobot.getRobotStatus()
+        robotState = self.dpiRobot.getRobotStatus()
 
         if robotState == self.dpiRobot.STATE_E_STOPPED_PRESSED or robotState == self.dpiRobot.STATE_NOT_HOMED:
             self.isHomedFlg = False
@@ -212,7 +212,13 @@ class RobotArm:
     def moveCartesian(self, position: tuple, speed: float = constants.robotSpeed) -> None:
         """Moves the robot arm to a cartesian position"""
         x, y, z = position
-        self.dpiRobot.addWaypoint(x, y, z, speed)
+        try:
+            self.dpiRobot.addWaypoint(x, y, z, speed)
+        except ValidationError:
+            raise
+        except ValueError:
+            # The board is not ready for waypoints, for example after an E-Stop. The main loop handles that state.
+            pass
 
     def movePolar(self, position: tuple, speed: float = constants.robotSpeed) -> None:
         """Moves the robot arm to a polar position"""
@@ -221,7 +227,7 @@ class RobotArm:
 
     def getPositionCartesian(self) -> tuple:
         """Returns the current position of the robot arm"""
-        _success_flg, x, y, z = self.dpiRobot.getCurrentPosition()
+        x, y, z = self.dpiRobot.getCurrentPosition() or (0, 0, 0)
         return x, y, z
 
     def getPositionPolar(self) -> tuple:

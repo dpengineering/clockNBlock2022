@@ -22,8 +22,7 @@ HOUR_HAND_ACCELERATION = HOUR_HAND_MAX_SPEED // 4
 def main():
     dpiStepper.setBoardNumber(0)
 
-    if not dpiStepper.initialize():
-        raise Exception("Stepper initialization failed")
+    dpiStepper.initialize()
 
     dpiStepper.setMicrostepping(MICROSTEPPING)
 

@@ -6,8 +6,7 @@ from dpeaDPi.DPiSolenoid import DPiSolenoid
 
 dpiSolenoid = DPiSolenoid()
 dpiSolenoid.setBoardNumber(0)
-if not dpiSolenoid.initialize():
-    raise Exception("Solenoid initialization failed")
+dpiSolenoid.initialize()
 
 blockFeeders = []
 NUM_BLOCK_FEEDERS = 4

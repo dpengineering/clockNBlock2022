@@ -11,8 +11,7 @@ import Objects.constants as constants
 
 dpiSolenoid = DPiSolenoid()
 dpiSolenoid.setBoardNumber(0)
-if not dpiSolenoid.initialize():
-    raise Exception("Solenoid initialization failed")
+dpiSolenoid.initialize()
 
 robot = RobotArm(dpiSolenoid, constants.magnetSolenoid, constants.rotationSolenoid)
 if not robot.setup():
@@ -35,7 +34,7 @@ def main():
     waypoints = robotManager.ensureStraightLineCartesian(waypoints)
     print(f'Waypoints after straightening: {waypoints}')
 
-    robot.queueWaypoints(waypoints, robotState=robot.dpiRobot.getRobotStatus()[1])
+    robot.queueWaypoints(waypoints, robotState=robot.dpiRobot.getRobotStatus())
 
 
 

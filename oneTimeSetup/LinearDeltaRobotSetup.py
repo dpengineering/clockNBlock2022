@@ -7,6 +7,7 @@
 #      ******************************************************************
 
 from dpeaDPi.DPiRobot import DPiRobot
+from dpeaDPi.errors import DPiCommunicationError
 
 # Constants:
 dpiRobot = DPiRobot()
@@ -45,7 +46,9 @@ def main():
     dpiRobot.setBoardNumber(0)
 
     # Initalize the robot to the default values
-    if dpiRobot.initialize() != True:
+    try:
+        dpiRobot.initialize()
+    except DPiCommunicationError:
         print("Communication with the DPiRobot board failed.")
         return
 

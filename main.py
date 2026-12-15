@@ -15,8 +15,7 @@ dpiSolenoid = DPiSolenoid()
 
 dpiSolenoid.setBoardNumber(0)
 
-if not dpiSolenoid.initialize():
-    raise Exception("Solenoid initialization failed")
+dpiSolenoid.initialize()
 
 
 buildSites = []
@@ -86,7 +85,7 @@ def main():
 
 
         # Read for when the E-Stop gets released
-        elif robot.dpiRobot.getRobotStatus()[1] != robot.dpiRobot.STATE_NOT_HOMED:
+        elif robot.dpiRobot.getRobotStatus() != robot.dpiRobot.STATE_NOT_HOMED:
             clock.emergencyStop()
             sleep(0.1)
 
