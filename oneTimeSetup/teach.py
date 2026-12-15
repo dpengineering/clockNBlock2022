@@ -287,7 +287,7 @@ class TeachScreen:
         self.draw()
 
     def onSignal(self, signum: int, _frame: object) -> None:
-        """the SIGINT and SIGHUP handler: it only records the signal, the loop acts on it"""
+        """the SIGINT, SIGHUP, SIGTERM and SIGQUIT handler: it only records the signal, the loop acts on it"""
         self.signals.append((signum, time.monotonic()))
 
     def handleSignals(self) -> None:
@@ -982,7 +982,7 @@ def runTool(session: TeachSession, lock: IO[str], beforeTick: Callable[[], None]
     handlers = {}
     failure = None
     try:
-        for signum in (signal.SIGINT, signal.SIGHUP):
+        for signum in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGQUIT):
             handlers[signum] = signal.signal(signum, screen.onSignal)
         wrapper(screen.run)
     except Exception:

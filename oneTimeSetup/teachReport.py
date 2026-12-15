@@ -55,7 +55,7 @@ GUARD_LOW_IDS = frozenset({
       for name in ("Length", "Width", "Tail", "TailWidth", "Thick", "TailThick")),
 })
 # For these items a value over maxValue also makes a guard less strict, so the report ignores it too
-GUARD_RANGE_IDS = frozenset({"HEAD.pointer", "HEAD.flats", "BLK.height", "BLK.stack"})
+GUARD_RANGE_IDS = frozenset({"HEAD.pointer", "HEAD.flats", "HEAD.stickOut", "BLK.height", "BLK.stack"})
 SYS_LCD_FIELDS = (
     "robotType", "stepsPerMM", "armLength", "towerRadius", "endEffectorRadius", "minZ", "maxZ",
     "userOffsetX", "userOffsetY", "userOffsetZ", "defaultAccel", "junctionDeviation", "homingSpeed",
@@ -1088,8 +1088,9 @@ def _headHeights(model: Model, section: Section) -> None:
     _line(section, "tubeLow", _fmt(tubeLow, 1), "mm above the magnet face", ["HEAD.tubeDrop"])
     _line(section, "lowestBare", _fmt(model.lowestBare, 1), "mm above the magnet face")
     if model.clearPitch is not None:
-        model.lowestHeld = -model.clearPitch
-        _line(section, "lowestHeld", _fmt(model.lowestHeld, 2), "mm above the magnet face", ["BLK.height"])
+        model.lowestHeld = min(model.lowestBare, -model.clearPitch)
+        _line(section, "lowestHeld", _fmt(model.lowestHeld, 2), "mm above the magnet face",
+              ["BLK.height", "HEAD.stickOut", "HEAD.tubeDrop"], extra="the lower of the block bottom and the bare head")
     if tubeLow < 0:
         _warn(model, section, "HEAD.tubeDrop", "a hanging tube is lower than the magnet face")
 

@@ -2748,7 +2748,16 @@ class TeachSession:
             return None if n is not None and self.readExit(n) else f"feeder {n} has no block at the exit"
         return None
 
+    def armRunsRefusal(self) -> str | None:
+        """an arm action or a jog can be between two waypoints while the board reads STOPPED"""
+        if self.armAction is not None or self.jogPending:
+            return "Not saved: the arm moves. Wait until the arm stops, or press space."
+        return None
+
     def saveArmSample(self, item: Item, index: int) -> Result:
+        refusal = self.armRunsRefusal()
+        if refusal:
+            return self.refuse(refusal)
         position, refusal = self.readStoppedPosition()
         unmet = self.unmetNeeds(item, index)
         if position is None and refusal and not unmet:
@@ -2998,6 +3007,9 @@ class TeachSession:
         return self.refuse(f"Unknown script {item.script}")
 
     def runRobotOffset(self, item: Item, index: int) -> Result:
+        refusal = self.armRunsRefusal()
+        if refusal:
+            return self.refuse(refusal)
         unmet = self.unmetNeeds(item, index)
         if unmet:
             return self.refuse(notSaved(unmet))
