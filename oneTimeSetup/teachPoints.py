@@ -316,15 +316,16 @@ def _kbItems() -> tuple[Item, ...]:
         Item("KB.hrGears", "KB", "Hour hand gears", "text",
              "Count the teeth on every gear from the hour motor to the hand. Type them in order, motor first. "
              "The code assumes 5:1, but 8290 steps/rev matches 57:11.",
-             "the exact ratio decides whether the hour hand drifts.",
-             "steps/rev = 1600 * product of ratios, used as the value when it is exact (section 4.6).",
+             "a check of the HF.hrSweep fit. The fit decides whether the hour hand drifts.",
+             "steps/rev = 1600 * product of ratios. A check of the sweep fit, and the value only when no valid "
+             "sweep fit exists (section 4.6).",
              old="M8a (stays)"),
         Item("KB.minGears", "KB", "Minute hand gearbox", "text",
              "Type the label or part number of the minute gearbox, its ratio from the datasheet, and the teeth on "
              "any gears after it. Type whole tooth counts (a:b) where you know them. The report does not use a "
              "rounded ratio such as 204.4:1 as exact.",
-             "as above for the minute hand (327052 steps/rev includes a 1.002 fudge).",
-             "as KB.hrGears when the text holds an exact ratio.",
+             "a check of the HF.minSweep fit (327052 steps/rev includes a 1.002 fudge).",
+             "as KB.hrGears with HF.minSweep when the text holds an exact ratio.",
              old="M8b (stays)"),
     )
 
@@ -410,7 +411,8 @@ def _hfSweep(hand: HandName, revolutions: int, speed: int, creep: int, minutes: 
         "switch turns on and off. Space stops it.",
         "gives the true steps per revolution (the 1.002 fudge) and the switch window. The hands must tell real "
         "time, so the fit must resolve 1 s/day.",
-        "steps/rev fit with its standard error, time error per day.",
+        "steps/rev fit with its standard error, time error per day. A valid fit is the steps/rev in use. "
+        "The KB gears only check it.",
         hand=hand, script="handSweep", scriptArgs=(("revolutions", revolutions),), old=old)
 
 

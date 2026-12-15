@@ -309,7 +309,7 @@ class SweepFit:
 @dataclass
 class HandModel:
     name: str
-    stepsPerRevolution: float | None = None   # gears, else the sweep fit (section 4.6)
+    stepsPerRevolution: float | None = None   # the sweep fit, else the gears (section 4.6)
     stepsSource: str = ""                     # "gears" or "sweep fit"
     stepsInUse: float | None = None           # what the tool used when it saved the data
     sweep: SweepFit | None = None
@@ -1192,7 +1192,7 @@ def _dialPlane(model: Model, section: Section) -> None:
 
 GEAR_PAIR = r"([1-9]\d*)\s*:\s*([1-9]\d*)"
 GEAR_TEXT = rf"(?:ratio\s*)?{GEAR_PAIR}(?:\s*(?:,|then|and|x|\*)?\s*(?:ratio\s*)?{GEAR_PAIR})*"
-GEAR_PLAUSIBLE = (0.5, 2.0)                # steps/rev from the gears, as a part of the steps/rev in use
+GEAR_PLAUSIBLE = (0.5, 2.0)                # steps/rev from the gears or the sweep, as a part of the steps/rev in use
 
 
 def parseGearRatio(text: str | None) -> float | None:
@@ -1267,6 +1267,11 @@ def _sweepFit(model: Model, section: Section, hand: str) -> None:
         return
     guess = handModel.stepsInUse
     turns = [round((center - windows[0][0]) / guess) for center, _ in windows]
+    if turns != list(range(len(windows))):
+        # the switch fires once a revolution, so each window must be one turn of the guess after the one before
+        _warn(model, section, itemId, f"the switch windows are not one revolution apart with {guess:.0f} "
+                                      f"steps/rev. The report does not use the sweep")
+        return
     line = fitLine(turns, [center for center, _ in windows])
     if line is None:
         return
@@ -1280,25 +1285,48 @@ def _sweepFit(model: Model, section: Section, hand: str) -> None:
                                       f"{max(widths):.0f} steps)")
 
 
+def _validSweep(model: Model, section: Section, hand: str, inUse: float) -> SweepFit | None:
+    """the sweep fit when it may set the steps/rev, else None. A valid fit has its switch windows one revolution
+    apart (_sweepFit keeps no fit otherwise), 4 or more windows, a finite value and standard error, and a value
+    in GEAR_PLAUSIBLE of the steps/rev in use"""
+    sweep = model.hands[hand].sweep
+    if sweep is None or sweep.windows < 4:
+        return None
+    if not (math.isfinite(sweep.stepsPerRevolution) and math.isfinite(sweep.stdError)
+            and GEAR_PLAUSIBLE[0] * inUse <= sweep.stepsPerRevolution <= GEAR_PLAUSIBLE[1] * inUse):
+        _warn(model, section, f"HF.{HAND_PREFIX[hand]}Sweep", f"the sweep fit gives {sweep.stepsPerRevolution:.0f} "
+              f"steps/rev, not plausible for the {hand} hand ({inUse:.0f} in use). The report does not use it")
+        return None
+    return sweep
+
+
 def _stepsPerRevolution(model: Model, section: Section, hand: str) -> None:
+    """a valid sweep fit sets the steps/rev. The gears only cross-check it, and stand in when no valid fit exists"""
     handModel = model.hands[hand]
     gearsId = f"KB.{HAND_PREFIX[hand]}Gears"
+    inUse = handModel.stepsInUse or _stepsInUse(model, hand)
     ratio = parseGearRatio(_text(model, gearsId))
-    sweep = handModel.sweep
-    if ratio is not None:
-        steps, inUse = MOTOR_STEPS_PER_REVOLUTION * ratio, handModel.stepsInUse or _stepsInUse(model, hand)
-        if not GEAR_PLAUSIBLE[0] * inUse <= steps <= GEAR_PLAUSIBLE[1] * inUse:
-            _warn(model, section, gearsId, f"the gears give {steps:.0f} steps/rev, not plausible for the {hand} "
-                                           f"hand ({inUse:.0f} in use). The report does not use them")
-            ratio = None
-    if ratio is not None:
-        handModel.stepsPerRevolution, handModel.stepsSource = MOTOR_STEPS_PER_REVOLUTION * ratio, "gears"
-        _line(section, f"{hand} steps/rev from gears", _fmt(handModel.stepsPerRevolution, 3), "steps", [gearsId])
-        if sweep is not None and abs(sweep.stepsPerRevolution - handModel.stepsPerRevolution) > 3 * sweep.stdError:
-            _warn(model, section, gearsId, f"gears give {handModel.stepsPerRevolution:.2f} steps/rev, the sweep "
-                                           f"{sweep.stepsPerRevolution:.2f} (more than 3 standard errors)")
-    elif sweep is not None:
+    gears = MOTOR_STEPS_PER_REVOLUTION * ratio if ratio is not None else None
+    if gears is not None and not GEAR_PLAUSIBLE[0] * inUse <= gears <= GEAR_PLAUSIBLE[1] * inUse:
+        _warn(model, section, gearsId, f"the gears give {gears:.0f} steps/rev, not plausible for the {hand} "
+                                       f"hand ({inUse:.0f} in use). The report does not use them")
+        gears = None
+    sweep = _validSweep(model, section, hand, inUse)
+    if sweep is not None:
         handModel.stepsPerRevolution, handModel.stepsSource = sweep.stepsPerRevolution, "sweep fit"
+        if gears is not None and abs(sweep.stepsPerRevolution - gears) > 3 * sweep.stdError:
+            _line(section, f"{hand} steps/rev from gears", _fmt(gears, 3), "steps", [gearsId], extra="a check only")
+            _warn(model, section, gearsId, f"gears give {gears:.2f} steps/rev, the sweep fit "
+                                           f"{sweep.stepsPerRevolution:.2f} (more than 3 standard errors). The "
+                                           f"sweep fit is in use")
+        elif gears is not None:
+            _line(section, f"{hand} steps/rev from gears", _fmt(gears, 3), "steps", [gearsId],
+                  extra="agrees with the sweep fit within 3 standard errors")
+    elif gears is not None:
+        handModel.stepsPerRevolution, handModel.stepsSource = gears, "gears"
+        _line(section, f"{hand} steps/rev from gears", _fmt(gears, 3), "steps", [gearsId], extra="not measured")
+        _warn(model, section, gearsId, f"no valid HF.{HAND_PREFIX[hand]}Sweep fit, so the report uses the gears. "
+                                       f"This steps/rev is not measured")
     if handModel.stepsPerRevolution is None:
         return
     value = handModel.stepsPerRevolution
