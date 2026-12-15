@@ -9,3 +9,6 @@ main/__pycache__/
 .venv/
 __pycache__/
 *.pyc
+oneTimeSetup/teachPoints.sim.json
+oneTimeSetup/*.tmp
+oneTimeSetup/*.lock

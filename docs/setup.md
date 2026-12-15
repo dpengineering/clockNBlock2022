@@ -12,6 +12,7 @@ in that file and on the DPi_Robot board itself through its menus. Use the touchs
 Also, go through and test each motor, limit switch, homing method, driver type, and the dip switches on the motor drivers.  
 Dip switches set current limits and microstepping. Switches **a, b, c, d** should be down.  
 Detailed Setup Guide for constants: [Robot Arm Setup](robotArmSetup.md)
+Run uv run -m oneTimeSetup.teach --configure-robot once after a board is replaced.
 
     
 Next, important points need to be set up on the robot arm. These points are the home position, the position where the arm is ready to pick up a block, and the position where the arm is ready to place a block.  
@@ -20,11 +21,28 @@ The robot can speak in 2 different coordinate systems: Robot Coordinates and Hum
 Robot coordinates are the coordinates that the robot actually uses to move places. The Human Coordinates can be configured 
 to have (0, 0, 0) to be wherever you want it to be. Currently, the Human Coordinates are the exact same as the robot coordinates.  
   
-Next you will have to train all the points. There is a program, trainRobotJoystick.py that will allow you to use one of the DPEA's joysticks
-Then, drive the robot around to the pick-up locations and verify that the robot can actually pick up the block and save that location. 
-Next, drive the robot to the place locations (the spot where the robot will place the block that is closest to the center of the machine) verify that the hour hand cannot hit the 
-arm or the block when the robot is in that position. Rember that the robot head has a width and can hit the hour hand. In this case, the robot will not lose steps but the hour hand will.  
-The button controls are outlined in the check_other_buttons() method in the trainRobotJoystick.py file.   
+The old tool, trainRobotJoystick.py, drove the arm with a joystick and saved a few points. The survey below replaces it.
+
+### Survey the machine
+
+The survey tool (oneTimeSetup/teach.py) walks you through 155 points and measurements, one item at a time. It saves each sample to oneTimeSetup/teachPoints.json as soon as you take it. Print the [measurement worksheet](measurementWorksheet.md) first and take it to the machine.
+
+Before you start:
+
+1. Print the pointer: a 30 mm cube like a block, with a cone of about 25 mm on its bottom face. Put the cone tip on the center axis of the cube. Draw the magnet outline on the top face, so you can seat it centered on the magnet. If you have no pointer yet, add --probe block and use a plain block.
+2. Stop the museum app. The tool refuses to start while main.py or startup.py runs.
+3. SSH to the Pi and start a tmux session with tmux new -s teach.
+4. Start the tool with uv run -m oneTimeSetup.teach.
+
+If the SSH connection drops, the tool keeps its state. Connect again and run tmux attach -t teach.
+The tool needs 80 columns and 23 rows. If your window is 24 rows, the tmux status bar leaves 23 rows. That is enough.
+To learn the keys on a laptop, add --sim. The tool then uses simulated boards and writes oneTimeSetup/teachPoints.sim.json.
+
+The groups go from safe to risky: SYS, BLK, HEAD, KB, RF, HF, HR, DIAL, FEED, KNOCK, SITE, MAG, POLE, TIME and EST. Do them in this order. You can stop at any time and continue later.
+The arm stops above a saved point, you do the last descent. Jog down in small steps and check with a sheet of paper.
+Press ? in the tool for the keys. Space stops every motion.
+
+After the survey, run uv run -m oneTimeSetup.teach --report. It fits the geometry and prints each value with its warnings.
 
 Finally verify which solenoid controlls the magnet and which one controls the rotation.
 
