@@ -1,21 +1,21 @@
 [project]
 name = "clocknblock2022"
 version = "0.1.0"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 dependencies = [
-    "dpeaDPi>=4.1.0",
-    "numpy",
-    "pydantic",
-    "pygame",
+    "dpeaDPi==4.2.0",
+    "numpy==2.5.5",
+    "pydantic==2.14.4",
+]
+
+[dependency-groups]
+dev = [
+    "pyrefly>=0.60.0",
+    "ruff==0.16.2",
 ]
 
 [tool.uv]
 package = false
-
-[dependency-groups]
-dev = [
-    "ruff==0.16.2",
-]
 
 [tool.ruff.lint]
 select = [
