@@ -16,6 +16,8 @@ move). Then it reads the joystick and moves what the joystick controls.
 
 import argparse
 import contextlib
+import fcntl
+import glob
 import io
 import math
 import os
@@ -101,13 +103,22 @@ MAX_ROBOT_JOG_SPEED_IN_MM_PER_SEC = 50.0
 HAND_LEAD_TIME_IN_SEC = 0.1
 DEFAULT_JOG_SPEEDS = {"robot": 20.0, "minute": 2.0, "hour": 5.0}
 
-JOYSTICK_PATH = "/dev/input/js0"
-JOYSTICK_X_AXIS = 0
-JOYSTICK_Y_AXIS = 1
-# DPEA's pidev library names the Logitech Attack 3, and the old trainer reads axis 2 as
-# an absolute height. So axis 2 is very likely a throttle lever that stays where you
-# leave it. Z uses the Y axis while you hold the trigger.
-JOYSTICK_Z_BUTTON = 0
+# Linux input event codes, from include/uapi/linux/input-event-codes.h
+EV_SYN, EV_KEY, EV_ABS = 0x00, 0x01, 0x03
+SYN_REPORT, SYN_DROPPED = 0, 3
+ABS_X, ABS_Y = 0x00, 0x01
+BTN_TRIGGER = 0x120
+KEY_CNT = 0x300
+
+# udev links the event device of each USB joystick here, by vendor and model. So the
+# path does not depend on the USB port. A Bluetooth joystick gets no link.
+JOYSTICK_PATTERN = "/dev/input/by-id/*-event-joystick"
+JOYSTICK_X_AXIS = ABS_X
+JOYSTICK_Y_AXIS = ABS_Y
+# DPEA's pidev library names the Logitech Attack 3, and the old trainer reads its third
+# axis as an absolute height. So that axis is very likely a throttle lever that stays
+# where you leave it. Z uses the Y axis while you hold the trigger.
+JOYSTICK_Z_BUTTON = BTN_TRIGGER
 # Stick travel around the center that counts as centered
 JOYSTICK_DEADBAND = 0.08
 
@@ -202,30 +213,41 @@ def wait(seconds: float) -> Task:
         yield
 
 
+def ioctl_read_code(number: int, size: int) -> int:
+    """_IOR('E', number, size) from include/uapi/asm-generic/ioctl.h"""
+    return (2 << 30) | (size << 16) | (ord("E") << 8) | number
+
+
 class Joystick:
     """
-    Reads the Linux joystick device without a wait. The kernel queues up to 64 events.
-    If that queue overflows, the kernel sends the state of every button and axis again.
-    So one read of all queued events in each loop is enough. The device and its event
-    format are in the kernel's joystick API doc:
-    https://www.kernel.org/doc/html/latest/input/joydev/joystick-api.html
+    Reads the joystick's evdev device without a wait. evdev sends only changes, in
+    frames that end with SYN_REPORT. So the tool reads the full state with two ioctls
+    when it opens the device, and again after SYN_DROPPED, which marks lost events.
+    The interface and the event codes are in the kernel docs:
+    https://www.kernel.org/doc/html/latest/input/input.html
+    https://www.kernel.org/doc/html/latest/input/event-codes.html
 
     An axis counts only after you center it once. So an axis that rests off center
     cannot move anything.
     """
 
-    EVENT = struct.Struct("IhBB")  # struct js_event: time in ms, value, type, number
-    BUTTON_EVENT = 0x01
-    AXIS_EVENT = 0x02
-    INIT_EVENT = 0x80  # The kernel sets this bit on the events that report the state
+    # struct input_event: the time as two C longs, then type, code and value. This is
+    # 24 bytes on a 64-bit Pi OS and 16 bytes on a 32-bit one.
+    EVENT = struct.Struct("llHHi")
+    # struct input_absinfo: value, minimum, maximum, fuzz, flat, resolution
+    ABSINFO = struct.Struct("6i")
+    EVIOCGKEY = ioctl_read_code(0x18, KEY_CNT // 8)
     RETRY_TIME_IN_SEC = 1.0
 
-    def __init__(self, path: str) -> None:
-        self.path = path
+    def __init__(self, pattern: str) -> None:
+        self.pattern = pattern
         self.fd: int | None = None
+        # The minimum, maximum and flat of each axis, from the device
+        self.ranges: dict[int, tuple[int, int, int]] = {}
         self.axes: dict[int, float] = {}
         self.centered: set[int] = set()
         self.buttons: dict[int, bool] = {}
+        self.dropped = False
         self.next_open_time = 0.0
         self.reported_missing = False
 
@@ -242,14 +264,39 @@ class Joystick:
             except OSError as error:
                 self.close(f"The tool lost the joystick ({error})")
                 return
-            if not data:
-                self.close("The tool lost the joystick")
-                return
-            for _, raw, kind, number in self.EVENT.iter_unpack(data):
-                if kind & self.BUTTON_EVENT:
-                    self.update_button(number, bool(raw))
-                elif kind & self.AXIS_EVENT:
-                    self.update_axis(number, raw / 32767, bool(kind & self.INIT_EVENT))
+            for _, _, kind, code, value in self.EVENT.iter_unpack(data):
+                if self.dropped:
+                    # Skip the rest of the broken frame, then read the full state
+                    if kind == EV_SYN and code == SYN_REPORT:
+                        self.dropped = False
+                        try:
+                            self.read_state()
+                        except OSError as error:
+                            self.close(f"The tool lost the joystick ({error})")
+                            return
+                        # The rest of data is older than that state. EVIOCGKEY also
+                        # took the newer key events out of the kernel queue.
+                        break
+                elif kind == EV_SYN and code == SYN_DROPPED:
+                    self.dropped = True
+                elif kind == EV_KEY:
+                    self.update_button(code, value != 0)
+                elif kind == EV_ABS and code in self.ranges:
+                    self.update_axis(code, value, initial=False)
+
+    def read_state(self) -> None:
+        """Read the position of each axis and the trigger state from the device."""
+        assert self.fd is not None
+        for axis in (JOYSTICK_X_AXIS, JOYSTICK_Y_AXIS):
+            code = ioctl_read_code(0x40 + axis, self.ABSINFO.size)  # EVIOCGABS(axis)
+            info = fcntl.ioctl(self.fd, code, bytes(self.ABSINFO.size))
+            value, low, high, _fuzz, flat, _resolution = self.ABSINFO.unpack(info)
+            if (high - low) // 2 - 2 * flat > 0:
+                self.ranges[axis] = (low, high, flat)
+                self.update_axis(axis, value, initial=True)
+        keys = fcntl.ioctl(self.fd, self.EVIOCGKEY, bytes(KEY_CNT // 8))
+        trigger = keys[BTN_TRIGGER // 8] >> (BTN_TRIGGER % 8) & 1
+        self.update_button(JOYSTICK_Z_BUTTON, trigger == 1)
 
     def update_button(self, number: int, pressed: bool) -> None:
         if (
@@ -267,29 +314,61 @@ class Joystick:
             )
         self.buttons[number] = pressed
 
-    def update_axis(self, number: int, value: float, initial: bool) -> None:
+    def update_axis(self, number: int, raw: int, initial: bool) -> None:
+        # evdev reports the raw count. So scale it to -1 to 1 here, the way
+        # joydev_correct in drivers/input/joydev.c does. Then the stick feels as it
+        # did on js0: the flat around the center reads 0, and the value reaches 1 one
+        # flat before each end.
+        low, high, flat = self.ranges[number]
+        center = (low + high) // 2
+        span = (high - low) // 2 - 2 * flat
+        offset = raw - center
+        value = math.copysign(min(max(abs(offset) - flat, 0) / span, 1.0), offset)
         if abs(value) < JOYSTICK_DEADBAND:
             self.centered.add(number)
         if number in self.centered:
             self.axes[number] = value
-        elif initial and number in (JOYSTICK_X_AXIS, JOYSTICK_Y_AXIS):
+        elif initial:
             print(f"Joystick axis {number} is not centered. Center it to use it.")
 
     def open(self) -> int | None:
         now = time.monotonic()
         if now < self.next_open_time:
             return None
+        self.next_open_time = now + self.RETRY_TIME_IN_SEC
+        paths = sorted(glob.glob(self.pattern))
+        if len(paths) > 1:
+            if not self.reported_missing:
+                print(
+                    f"The tool found {len(paths)} joysticks: {', '.join(paths)}. Unplug"
+                    " all but one."
+                )
+                self.reported_missing = True
+            return None
         try:
-            self.fd = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)
+            if not paths:
+                raise FileNotFoundError(f"nothing matches {self.pattern}")
+            self.fd = os.open(paths[0], os.O_RDONLY | os.O_NONBLOCK)
+            self.read_state()
+        except PermissionError as error:
+            if not self.reported_missing:
+                print(
+                    f"The tool cannot open {error.filename}. Add your user to the input"
+                    " group with sudo usermod -aG input $USER, then log in again."
+                )
+                self.reported_missing = True
+            return None
         except OSError as error:
-            self.next_open_time = now + self.RETRY_TIME_IN_SEC
+            if self.fd is not None:
+                os.close(self.fd)
+                self.fd = None
             if not self.reported_missing:
                 print(
                     f"The tool found no joystick ({error}). Typed commands still work."
                 )
                 self.reported_missing = True
             return None
-        print("The joystick is connected.")
+        print(f"The joystick {paths[0]} is connected.")
         self.reported_missing = False
         return self.fd
 
@@ -297,9 +376,11 @@ class Joystick:
         if self.fd is not None:
             os.close(self.fd)
         self.fd = None
+        self.ranges.clear()
         self.axes.clear()
         self.centered.clear()
         self.buttons.clear()
+        self.dropped = False
         self.next_open_time = time.monotonic() + self.RETRY_TIME_IN_SEC
         self.reported_missing = True
         print(f"{message}. Typed commands still work.")
@@ -1018,7 +1099,7 @@ def main() -> None:
     try:
         teacher.start()
         print(HELP)
-        teacher.run(Joystick(JOYSTICK_PATH), CommandReader())
+        teacher.run(Joystick(JOYSTICK_PATTERN), CommandReader())
     except KeyboardInterrupt:
         pass
     except DPiCommunicationError as error:
