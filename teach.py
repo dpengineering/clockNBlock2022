@@ -15,17 +15,21 @@ move). Then it reads the joystick and moves what the joystick controls.
 """
 
 import argparse
+import codecs
 import contextlib
 import fcntl
 import glob
 import io
 import math
 import os
+import re
 import select
 import signal
 import struct
 import sys
+import termios
 import time
+import tty
 from collections.abc import Generator
 from typing import NamedTuple
 
@@ -401,25 +405,185 @@ class Joystick:
 
 class CommandReader:
     """
-    Reads typed lines from stdin without a wait. The end of the input reads as quit. The
-    terminal gives stdin a line only after Enter, so a half typed command waits there.
+    Reads typed lines from stdin without a wait. The end of the input reads as quit.
+
+    In a terminal, the tool edits the line itself, because input() and readline wait for
+    Enter. The terminal goes to cbreak mode, so each key arrives at once. Left and right
+    move in the line, up and down go through the history, and Backspace and Delete
+    erase. Ctrl-D on an empty line quits. Messages print above the line, so they do not
+    break up a half typed command.
     """
+
+    PROMPT = "> "
+    # A key such as an arrow arrives as an escape sequence: ESC [ or ESC O, then the key
+    ESCAPE = re.compile(r"\x1b(?:\[([0-9;]*[@-~])|O(.))")
+    # The start of an escape sequence whose rest has not arrived yet
+    PARTIAL_ESCAPE = re.compile(r"\x1b(?:\[[0-9;]*|O)?")
 
     def __init__(self) -> None:
         self.fd = sys.stdin.fileno()
-        self.pending = b""
+        self.interactive = os.isatty(self.fd) and sys.stdout.isatty()
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self.pending = ""
+        self.line = ""
+        self.cursor = 0
+        self.history: list[str] = []
+        # The history entry on the screen. len(history) is the new line, kept in draft.
+        self.history_index = 0
+        self.draft = ""
+        self.shown = False
+        self.changed = False
+        self.stdout = sys.stdout
+        self.saved_mode: list | None = None
+
+    def __enter__(self) -> "CommandReader":
+        if self.interactive:
+            self.saved_mode = termios.tcgetattr(self.fd)
+            tty.setcbreak(self.fd)
+            sys.stdout = PromptedOutput(self.stdout, self)
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        if self.saved_mode is not None:
+            self.hide()
+            sys.stdout = self.stdout
+            termios.tcsetattr(self.fd, termios.TCSADRAIN, self.saved_mode)
 
     def lines(self) -> list[str]:
+        data = b""
         ended = False
         while not ended and select.select([self.fd], [], [], 0)[0]:
-            data = os.read(self.fd, 4096)
-            ended = not data
-            self.pending += data
-        *complete, self.pending = self.pending.split(b"\n")
-        lines = [line.decode(errors="replace") for line in complete]
+            chunk = os.read(self.fd, 4096)
+            ended = not chunk
+            data += chunk
+        self.pending += self.decoder.decode(data, final=ended)
+        if self.interactive:
+            lines = self.edit()
+            self.draw()
+        else:
+            *lines, self.pending = self.pending.split("\n")
+            if ended:
+                lines.append(self.pending)
         if ended:
-            lines += [self.pending.decode(errors="replace"), "quit"]
+            lines.append("quit")
         return lines
+
+    def edit(self) -> list[str]:
+        """Apply the typed keys to the line. Return the lines that Enter finished."""
+        lines = []
+        text = self.pending
+        index = 0
+        while index < len(text):
+            char = text[index]
+            index += 1
+            if char == "\x1b":
+                if match := self.ESCAPE.match(text, index - 1):
+                    self.special_key(match.group(1) or match.group(2))
+                    index = match.end()
+                elif self.PARTIAL_ESCAPE.fullmatch(text, index - 1):
+                    # Wait for the rest of the sequence
+                    index -= 1
+                    break
+            elif char in "\r\n":
+                lines.append(self.submit())
+            elif char in "\x7f\x08":
+                self.erase(self.cursor - 1)
+            elif char == "\x04":
+                if not self.line:
+                    self.submit()
+                    lines.append("quit")
+                    break
+                self.erase(self.cursor)
+            elif char.isprintable():
+                self.set_line(
+                    self.line[: self.cursor] + char + self.line[self.cursor :],
+                    self.cursor + 1,
+                )
+        self.pending = text[index:]
+        return lines
+
+    def special_key(self, key: str) -> None:
+        if key == "A" and self.history_index > 0:
+            if self.history_index == len(self.history):
+                self.draft = self.line
+            self.history_index -= 1
+            self.set_line(self.history[self.history_index])
+        elif key == "B" and self.history_index < len(self.history):
+            self.history_index += 1
+            if self.history_index == len(self.history):
+                self.set_line(self.draft)
+            else:
+                self.set_line(self.history[self.history_index])
+        elif key == "C":
+            self.set_line(self.line, self.cursor + 1)
+        elif key == "D":
+            self.set_line(self.line, self.cursor - 1)
+        elif key in ("H", "1~", "7~"):
+            self.set_line(self.line, 0)
+        elif key in ("F", "4~", "8~"):
+            self.set_line(self.line)
+        elif key == "3~":
+            self.erase(self.cursor)
+
+    def set_line(self, line: str, cursor: int | None = None) -> None:
+        """Change the line. The cursor goes to the end if cursor is None."""
+        self.line = line
+        self.cursor = len(line) if cursor is None else min(max(cursor, 0), len(line))
+        self.changed = True
+
+    def erase(self, position: int) -> None:
+        if 0 <= position < len(self.line):
+            self.set_line(self.line[:position] + self.line[position + 1 :], position)
+
+    def submit(self) -> str:
+        """Leave the finished line on the screen and start a new one."""
+        line = self.line
+        self.set_line(line)
+        self.draw()
+        self.stdout.write("\n")
+        self.shown = False
+        if line.strip() and (not self.history or self.history[-1] != line):
+            self.history.append(line)
+        self.history_index = len(self.history)
+        self.draft = ""
+        self.set_line("")
+        return line
+
+    def draw(self) -> None:
+        if self.shown and not self.changed:
+            return
+        back = len(self.line) - self.cursor
+        self.stdout.write(
+            f"\r\033[K{self.PROMPT}{self.line}" + (f"\033[{back}D" if back else "")
+        )
+        self.stdout.flush()
+        self.shown = True
+        self.changed = False
+
+    def hide(self) -> None:
+        """Erase the line from the screen. The next lines() call draws it again."""
+        if self.shown:
+            self.stdout.write("\r\033[K")
+            self.shown = False
+
+
+class PromptedOutput:
+    """
+    Stdout while CommandReader edits a line. Each write first erases the typed line, so
+    the message takes its place. Then the next loop draws the line below the message.
+    """
+
+    def __init__(self, stream: io.TextIOBase, reader: CommandReader) -> None:
+        self.stream = stream
+        self.reader = reader
+
+    def write(self, text: str) -> int:
+        if text:
+            self.reader.hide()
+        return self.stream.write(text)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self.stream, name)
 
 
 class Teacher:
@@ -1096,9 +1260,12 @@ def main() -> None:
 
     teacher = Teacher(*(make_simulated_boards() if args.sim else make_boards()))
     try:
-        teacher.start()
-        print(HELP)
-        teacher.run(Joystick(JOYSTICK_PATTERN), CommandReader())
+        # The terminal goes to cbreak mode before the home moves, so keys typed while
+        # the robot homes go to the line editor
+        with CommandReader() as commands:
+            teacher.start()
+            print(HELP)
+            teacher.run(Joystick(JOYSTICK_PATTERN), commands)
     except KeyboardInterrupt:
         pass
     except DPiCommunicationError as error:
