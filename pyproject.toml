@@ -30,3 +30,35 @@ select = [
     "C4",
     "RUF",
 ]
+
+[tool.ruff]
+# The legacy code fails ruff. When you rewrite a file, remove it from this list so ruff
+# checks it again. ruff checks every file that is not on the list, new files included.
+extend-exclude = [
+    "Objects/__init__.py",
+    "Objects/blockFeeder.py",
+    "Objects/buildSite.py",
+    "Objects/clock.py",
+    "Objects/constants.py",
+    "Objects/robotArm.py",
+    "Objects/robotManager.py",
+    "Tests/cableTest.py",
+    "Tests/testBuildSite.py",
+    "Tests/testBuildSitePlacements.py",
+    "Tests/testCheckIntersection.py",
+    "Tests/testClock.py",
+    "Tests/testClockMovement.py",
+    "Tests/testDPiStepperFractionalSteps.py",
+    "Tests/testDodgingObstacle.py",
+    "Tests/testFeeders.py",
+    "Tests/testHourHandMovement.py",
+    "Tests/testMethods.py",
+    "Tests/testRobotLocation.py",
+    "Tests/testZigZag.py",
+    "main.py",
+    "oneTimeSetup/LinearDeltaRobotSetup.py",
+    "oneTimeSetup/trainRobotJoystick.py",
+    "startup.py",
+]
+# Skip the files above also when an editor or a hook names them
+force-exclude = true
