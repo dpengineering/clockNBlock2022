@@ -77,10 +77,14 @@ BOARD_FIXED_WAYPOINTS = 9
 # dpeaDPi sends each point in 0.1 mm units, and the board drops moves under one step. So
 # the jog never sends a move shorter than this.
 MIN_SEGMENT_IN_MM = 0.2
-# Below this speed the robot stops at each waypoint for so short a time that it still
-# runs smoothly. So the jog keeps only 2 waypoints ahead, and the robot stops within 0.7
-# mm of the point where you release the stick.
-SLOW_JOG_SPEED_IN_MM_PER_SEC = 2.0
+# Below this speed the jog keeps only 2 waypoints and the stop distance ahead, and the
+# robot stops within 1 mm of the point where you release the stick. The board then
+# plans a stop at the end of the queue, but at these speeds it reaches the next
+# waypoint before it slows much. In the dpeaDPi simulator the robot runs as smoothly as
+# with the full lead. At 5 mm/s it travels 0.1 s after you release the stick, not 0.46
+# s. The simulator does not show the delays of the Pi. If the robot stutters at slow
+# speeds, lower this value.
+SLOW_JOG_SPEED_IN_MM_PER_SEC = 10.0
 # The board runs each queued waypoint at the speed it got, and a waypoint is at least
 # MIN_SEGMENT_IN_MM long. At 0.1 mm/s one waypoint takes 2 s, and faster waypoints wait
 # behind it. Then the robot moves for seconds after you release the stick. So the robot
@@ -101,6 +105,13 @@ CARRIAGE_ACCELERATION_IN_MM_PER_SEC_SQUARED = (
     / robot_config.ROBOT_STEPS_PER_MM
 )
 MAX_ROBOT_JOG_SPEED_IN_MM_PER_SEC = 50.0
+# Each jog waypoint is this much travel time long. The robot travels 11 waypoints after
+# you release the stick, so short waypoints stop it sooner. In the dpeaDPi simulator,
+# 0.01 s instead of one loop (0.02 s) cuts the travel at 20 mm/s from 6.7 to 4.5 mm. A
+# shorter time does not help: the queue must also hold the stop distance, and the board
+# holds only 49 waypoints. At 50 mm/s the lead is 43 waypoints of 0.5 mm. Each waypoint
+# also takes about 4 ms to send.
+SEGMENT_TIME_IN_SEC = 0.01
 
 # A hand jog keeps the hand's target this much travel time ahead of it, plus its stop
 # distance
@@ -1041,7 +1052,7 @@ class Teacher:
             return
         direction = part / float(np.linalg.norm(part))
         speed = max(float(np.linalg.norm(part)), MIN_ROBOT_JOG_SPEED_IN_MM_PER_SEC)
-        segment = max(MIN_SEGMENT_IN_MM, speed * LOOP_PERIOD_IN_SEC)
+        segment = max(MIN_SEGMENT_IN_MM, speed * SEGMENT_TIME_IN_SEC)
         stop_distance = (
             STOP_DISTANCE_MARGIN
             * speed
@@ -1100,7 +1111,7 @@ class Teacher:
             speed = float(np.linalg.norm(part))
             if speed == 0:
                 continue
-            step = max(MIN_SEGMENT_IN_MM, speed * LOOP_PERIOD_IN_SEC)
+            step = max(MIN_SEGMENT_IN_MM, speed * SEGMENT_TIME_IN_SEC)
             point = np.clip(start + part / speed * step, self.low, self.high)
             if self.reachable(point):
                 return part
