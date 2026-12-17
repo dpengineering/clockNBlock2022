@@ -315,10 +315,9 @@ class Joystick:
         self.buttons[number] = pressed
 
     def update_axis(self, number: int, raw: int, initial: bool) -> None:
-        # evdev reports the raw count. So scale it to -1 to 1 here, the way
-        # joydev_correct in drivers/input/joydev.c does. Then the stick feels as it
-        # did on js0: the flat around the center reads 0, and the value reaches 1 one
-        # flat before each end.
+        # evdev reports the raw count, so scale it to -1 to 1 here. The flat around the
+        # center reads 0, and the value reaches 1 one flat before each end. The formula
+        # is joydev_correct from drivers/input/joydev.c.
         low, high, flat = self.ranges[number]
         center = (low + high) // 2
         span = (high - low) // 2 - 2 * flat
