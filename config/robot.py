@@ -32,7 +32,7 @@ ROBOT_MIN_Z_IN_MM: float = -1480.8
 ROBOT_MAX_Z_IN_MM: float = -1203.8
 
 # setRobotDefaultAcceleration, setRobotDefaultJunctionDeviation
-ROBOT_DEFAULT_ACCELERATION_IN_STEPS_PER_SEC_SQUARED: float = 6400
+ROBOT_DEFAULT_ACCELERATION_IN_STEPS_PER_SEC_SQUARED: float = 12800
 ROBOT_DEFAULT_JUNCTION_DEVIATION: float = 32
 
 # setHomingMethod, setHomingSpeed, setMaxHomingDistanceDegOrMM

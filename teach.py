@@ -107,9 +107,9 @@ CARRIAGE_ACCELERATION_IN_MM_PER_SEC_SQUARED = (
 MAX_ROBOT_JOG_SPEED_IN_MM_PER_SEC = 50.0
 # Each jog waypoint is this much travel time long. The robot travels 11 waypoints after
 # you release the stick, so short waypoints stop it sooner. In the dpeaDPi simulator,
-# 0.01 s instead of one loop (0.02 s) cuts the travel at 20 mm/s from 6.7 to 4.5 mm. A
+# 0.01 s instead of one loop (0.02 s) cuts the travel at 20 mm/s from 5.6 to 3.5 mm. A
 # shorter time does not help: the queue must also hold the stop distance, and the board
-# holds only 49 waypoints. At 50 mm/s the lead is 43 waypoints of 0.5 mm. Each waypoint
+# holds only 49 waypoints. At 50 mm/s the lead is 27 waypoints of 0.5 mm. Each waypoint
 # also takes about 4 ms to send.
 SEGMENT_TIME_IN_SEC = 0.01
 
