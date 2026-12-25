@@ -82,7 +82,7 @@ class Training:
         self.movementFlag = True
         self.pushVal = False
 
-        self.stepSize = 10
+        self.stepSize = 5
 
     #
     # Get the axis (x, y, or z) of the joystick.
@@ -136,7 +136,7 @@ class Training:
     #
     def generate_waypoint(self):
 
-        # Currently, the 10 is an arbitrary number, change it as you wish
+        # Currently, stepSize is an arbitrary number, change it as you wish
         translateX = self.num_to_range(self.get_axis('x'), -1, 1, -self.stepSize, self.stepSize)
         translateY = self.num_to_range(self.get_axis('y'), 1, -1, -self.stepSize, self.stepSize)
         joystickZ = self.num_to_range(self.get_axis('z'), 1, -1, self.minZ, self.maxZ)
