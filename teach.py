@@ -71,8 +71,9 @@ LOOP_PERIOD_IN_SEC = 0.02
 
 # Robot jog. The board gives its next 9 waypoints fixed speed profiles. It plans the
 # stop only inside the waypoints after those 9. So the jog keeps 9 waypoints, 2 spare
-# waypoints and the stop distance queued ahead of the robot. The robot travels that far
-# after you release the stick.
+# waypoints and the stop distance queued ahead of the robot. When you release the stick,
+# the board's stop command drops them. The travel after a release in the notes below is
+# without that command, as on a board with older firmware.
 BOARD_FIXED_WAYPOINTS = 9
 # dpeaDPi sends each point in 0.1 mm units, and the board drops moves under one step. So
 # the jog never sends a move shorter than this.
@@ -625,6 +626,9 @@ class Teacher:
         # True if the last jog read showed a stopped robot and no waypoint went out
         # after it
         self.stopped_at_last_read = False
+        # False after the board did not answer the stop command, which older firmware
+        # does not have. Then the robot travels to the end of its queue.
+        self.can_stop_robot = True
         self.origin = np.zeros(3)
         self.low = np.zeros(3)
         self.high = np.zeros(3)
@@ -778,7 +782,7 @@ class Teacher:
         return True
 
     def set_control(self, target: str) -> None:
-        self.goal = None
+        self.stop_robot_jog()
         for name in HANDS:
             self.stop_hand(name)
         self.control = target
@@ -967,12 +971,12 @@ class Teacher:
         rising = stick_speed > self.last_stick_speed
         self.last_stick_speed = stick_speed
         if stick_speed == 0:
-            self.goal = None
+            self.stop_robot_jog()
             self.warning = None
             return
         if "clock" in self.tasks:
             if velocity[2] <= 0:
-                self.goal = None
+                self.stop_robot_jog()
                 self.warn(
                     "Wait until the hand home moves finish. Until then the robot can"
                     " only move up."
@@ -1009,17 +1013,21 @@ class Teacher:
 
         if moving:
             # The board plans a smooth path only inside its queue. A sharp turn queues
-            # a second lead, so the robot coasts longer. A new push with few waypoints
-            # left gives a stop at each new waypoint. So in both cases wait until the
-            # robot stops.
+            # a second lead, so the robot coasts longer. So stop the robot, and wait
+            # until it is at rest.
             sharp_turn = self.move_direction is None or float(
                 np.dot(stick_direction, self.move_direction)
             ) < math.cos(math.radians(MAX_TURN_IN_DEGREES))
+            if sharp_turn:
+                self.stop_robot_jog()
+                return
+            # A new push with few waypoints left gives a stop at each new waypoint. So
+            # wait until the robot stops. The robot can be on its way to a travel limit
+            # here, so do not stop it early.
             short_queue = (
                 gap is None or gap < (BOARD_FIXED_WAYPOINTS + 1) * self.last_segment
             )
-            if sharp_turn or (self.goal is None and short_queue):
-                self.goal = None
+            if self.goal is None and short_queue:
                 return
             if self.goal is None:
                 # Go on from the last waypoint, so the robot never reverses
@@ -1084,6 +1092,29 @@ class Teacher:
         finally:
             if not moving:
                 robot.bufferWaypointsBeforeStartingToMove(False)
+
+    def stop_robot_jog(self) -> None:
+        """
+        Slow the robot to a stop and drop the waypoints it has left. This does not wait
+        until the robot is at rest. It sends nothing if the jog sent no waypoint since
+        the last stop.
+        """
+        self.goal = None
+        if self.last_sent is None or not self.can_stop_robot:
+            return
+        try:
+            self.robot.stop()
+        except DPiCommunicationError:
+            self.can_stop_robot = False
+            print(
+                "The robot board did not answer the stop command, so the robot travels"
+                " further after you release the stick. The board needs newer DPi_Robot"
+                " firmware. See docs/setup.md."
+            )
+            return
+        # The robot stops before its last waypoint, so the next push starts from the
+        # robot's position
+        self.last_sent = None
 
     def free_velocity(
         self, start: np.ndarray, velocity: np.ndarray

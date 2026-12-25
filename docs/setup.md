@@ -20,7 +20,7 @@ The robot can speak in 2 different coordinate systems: Robot Coordinates and Use
 Robot coordinates are the coordinates that the robot actually uses to move places. The User Coordinates can be configured 
 to have (0, 0, 0) to be wherever you want it to be. teach.py sets (0, 0, 0) to the home position with setUserCoordsOffsets().  
 The board keeps the offsets through a power cycle. Every program uses them. So the old main.py does not work after you run teach.py.  
-teach.py needs DPi_Robot firmware from main at 920dd91 or later, which has the user offset commands. The saved points are all in User Coordinates.  
+teach.py needs DPi_Robot firmware from main at 920dd91 or later, which has the user offset commands. With firmware that also has the stop command (0x0b), the robot stops sooner when you release the joystick. The saved points are all in User Coordinates.  
   
 Next, train all the points:
 
